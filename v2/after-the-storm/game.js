@@ -61,6 +61,7 @@ function stepSim(s){
   u.idx++;
   if(u.idx>=u.route.length){u.finished=true;continue}
   const [x,y]=u.route[u.idx],k=ck(x,y);
+  u.beforePressure=u.pressure;u.reachedTick=s.tick;
   if(s.mode==='fire'&&u.idx===0&&u.gen===0)addEvent(s,'arrival',{k,unit:u.type,unitId:u.id});
   let cooled=useWork(s,u,k,s.crew,true);
   cooled=useWork(s,u,k,s.defs)||cooled;
@@ -97,6 +98,7 @@ const scenic={};for(const [mode,n]of [['water','deluge-reveal'],['fire','ember-r
 let animStart=0,lastStep=0,frame=0;
 const board=$('board'),ctx=board.getContext('2d'),cache=document.createElement('canvas'),cctx=cache.getContext('2d');
 let CH=570,centerY=120,XW=59,YH=26,hover=null,cursor={x:0,y:0},canvasFocus=false;
+let floodMetrics=null,floodContacts=[],camera={zoom:1,x:0,y:0},focusHit=null;
 const pt=(x,y)=>({x:500+(x-y-1)*XW,y:centerY+(x+y)*YH});
 const rnd=n=>{const a=Math.sin(n*42.91+3.71)*43758.5453;return a-Math.floor(a)};
 function poly(c,points,fill,stroke,width=1){c.beginPath();points.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke()}}
@@ -173,7 +175,7 @@ function rebuildCache(){
   else if(rnd(x*9+y)>0.6&&x>0)tree(cctx,p.x+18,p.y,0.42,x*9+y+7)
  }
 }
-function resizeBoard(){let r=board.getBoundingClientRect();const h=r.width<490?650:570;if(board.height===h&&board.width===1000&&cache.height===h)return;CH=h;board.width=1000;board.height=CH;centerY=CH===570?120:164;rebuildCache()}
+function resizeBoard(){let r=board.getBoundingClientRect();const live=S.mode==='water'&&S.phase==='run';const h=live?(r.width<490?735:690):(r.width<490?650:570);if(board.height===h&&board.width===1000&&cache.height===h)return;CH=h;board.width=1000;board.height=CH;centerY=live?(h===735?236:214):(h===570?120:164);rebuildCache()}
 function drawWork(c,p,d,k){const lev=d.level||1;
  ellipse(c,p.x,p.y+4,24,11,'#e3bf7447','#f2cc75',2);
  if(d.type==='shelter'){ellipse(c,p.x,p.y-3,25,14,null,'#f6d99a',2);c.save();c.globalAlpha=.32;ellipse(c,p.x,p.y-12,25,30,'#e8bb68');c.restore();line(c,[[p.x-21,p.y-4],[p.x,p.y-33],[p.x+21,p.y-4]],'#e9c17d',1.7)}
@@ -234,18 +236,7 @@ function drawBossSky(c,t){
  }
  c.restore()
 }
-function drawWaterBody(c,sim,t){
- const units=sim.units.filter(u=>u.type==='water'&&u.idx>=0);
- if(!units.length)return;
- c.save();c.lineJoin='round';c.lineCap='round';
- for(const u of units){if(!u.route.length)continue;let end=clamp(u.idx,0,u.route.length-1),points=u.route.slice(0,end+1).map(([x,y])=>{let p=pt(x,y);return [p.x,p.y]});if(points.length===1)points.push([points[0][0]+1,points[0][1]]);let width=18+S.wave*3+Math.min(16,u.base*1.2);
-  line(c,points,'#2c656d87',width+12);line(c,points,'#4f8994b7',width);line(c,points,'#8cb8bd9c',width*.58);line(c,points,'#d2e8d5bb',1.7);
-  let p=pt(...u.route[end]);ellipse(c,p.x,p.y,14+S.wave*2,9+S.wave,'#679ca6c3','#c6e8da93',1.3);
- }
- const leader=units.find(u=>!u.finished)||units[units.length-1],p=pt(...leader.route[clamp(leader.idx,0,leader.route.length-1)]),s=17+S.wave*2;
- ellipse(c,p.x,p.y-4,s+9,s*.63,'#4b8491','#b2d8d2',1.8);line(c,[[p.x-12,p.y-4],[p.x-7,p.y-7],[p.x-3,p.y-3]],'#2d4b57',2.1);line(c,[[p.x+3,p.y-3],[p.x+7,p.y-7],[p.x+12,p.y-4]],'#2d4b57',2.1);line(c,[[p.x-6,p.y+4],[p.x,p.y+2],[p.x+5,p.y+4]],'#263f4b',1.8);
- c.restore()
-}
+function drawWaterBody(c,sim,t,interp){floodMetrics=window.FloodArt?.render(c,sim,pt,t,interp,S.wave,1000,CH,S.motion)||null}
 function drawGale(c,sim,t,interp){
  const core=sim.units.find(u=>u.type==='gale'&&u.idx>=0&&!u.finished)||sim.units.find(u=>u.type==='gale'&&u.idx>=0);if(core){
  const p=unitPosition(core,interp),a=core.route[Math.max(0,core.idx-1)],b=core.route[Math.max(0,core.idx)],pa=pt(...a),pb=pt(...b),dx=pb.x-pa.x||50,dy=pb.y-pa.y,ang=Math.atan2(dy,dx);
@@ -259,15 +250,22 @@ function drawGale(c,sim,t,interp){
 let flashParticles=[],lastDraw=0;
 function draw(tstamp){
  if(tstamp-lastDraw<(S.motion?30:100)){frame=requestAnimationFrame(draw);return}lastDraw=tstamp;
- const t=tstamp/1000,interp=S.motion?clamp((tstamp-lastStep)/640,0,1):1;
- ctx.clearRect(0,0,1000,CH);ctx.drawImage(cache,0,0);drawBossSky(ctx,t);
+ const t=tstamp/1000,interp=S.motion?clamp((tstamp-lastStep)/(S.mode==='water'?900:640),0,1):1;
+ ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,1000,CH);
+ camera={zoom:1,x:0,y:0};
+ if(S.mode==='water'&&S.phase==='run'&&S.motion&&focusHit){const age=(tstamp-focusHit.start)/950;if(age<1){const z=1+Math.sin(Math.PI*clamp(age,0,1))*.055,p=pt(...parse(focusHit.k));camera={zoom:z,x:(1-z)*p.x,y:(1-z)*p.y}}}
+ ctx.setTransform(camera.zoom,0,0,camera.zoom,camera.x,camera.y);ctx.drawImage(cache,0,0);drawBossSky(ctx,t);
  // The board is authoritative: forecast lanes are drawn from the same routes used by simulation.
  const cfg=configs[S.mode],routes=cfg.w[S.wave];
  if(S.phase==='plan'){for(const r of routes)drawRoute(ctx,r.p,cfg.theme,.86);if(S.mode==='wind')for(const r of Object.values(wakeMap[S.wave]))drawRoute(ctx,r,cfg.theme,.56,true)}
  else if(S.phase==='run')for(const r of routes)drawRoute(ctx,r.p,cfg.theme,.24)
+ if(S.mode==='water'&&S.phase==='run'&&S.tool==='crew'){for(const k of upcomingWater()){const p=pt(...parse(k));diamond(ctx,p.x,p.y,53,24,'#e7ca6f50','#f0d38b')}}
+ if(S.phase==='plan'&&S.recommend){const p=pt(...parse(S.recommend.k)),pulse=S.motion?Math.sin(t*3.5)*.15+.85:1;
+  ctx.save();ctx.globalAlpha=pulse;diamond(ctx,p.x,p.y,55,25,'#ecd18576','#ffdfa0');diamond(ctx,p.x,p.y,47,21,null,'#e1ad43');ctx.font='bold 13px Arial';ctx.textAlign='center';ctx.strokeStyle='#31423a';ctx.lineWidth=3;ctx.strokeText('BUILD',p.x,p.y-3);ctx.fillStyle='#fff1c3';ctx.fillText('BUILD',p.x,p.y-3);ctx.restore()}
  if(hover&&S.paths.has(ck(hover.x,hover.y))&&S.phase==='plan'){const p=pt(hover.x,hover.y);diamond(ctx,p.x,p.y,49,22,'#f5e2a66b','#f5ce71',2)}
  if(S.selected){const p=pt(...parse(S.selected));diamond(ctx,p.x,p.y,49,22,'#f5e2a632','#f8e6b3',2.1)}
  if(canvasFocus&&cursor){const p=pt(cursor.x,cursor.y);diamond(ctx,p.x,p.y,48,21,null,'#fbf5da',1.8)}
+ if(S.sim&&S.phase==='run'&&S.mode==='water'){drawWaterBody(ctx,S.sim,t,interp);if(S.tool==='crew')for(const k of upcomingWater()){const p=pt(...parse(k));diamond(ctx,p.x,p.y,53,24,'#e7ca6f35','#ffe0a0')}}
  for(let l of landmarks){const p=pt(l.x,l.y),dead=S.health[l.id]===0;if(l.kind==='power')power(ctx,p.x,p.y,dead);else building(ctx,p.x,p.y,l.kind,l.kind==='school'?1.38:1.14,dead);
   const label=l.label;ctx.font='bold 16px Georgia';const tw=ctx.measureText(label).width+16;ctx.fillStyle=dead?'#9b745f':'#f0e4cb';ctx.strokeStyle='#595848';ctx.lineWidth=1;ctx.fillRect(p.x-tw/2,p.y-53,tw,22);ctx.strokeRect(p.x-tw/2,p.y-53,tw,22);ctx.fillStyle='#29372e';ctx.textAlign='center';ctx.fillText(label,p.x,p.y-37);ctx.textAlign='start';
   ellipse(ctx,p.x,p.y+13,16,7,'#28392ec0');for(let i=0;i<6;i++)ellipse(ctx,p.x-12+i*4.8,p.y+13,1.9,2.9,i<S.health[l.id]?'#a9c890':'#996956')
@@ -276,14 +274,20 @@ function draw(tstamp){
  if(S.sim&&S.phase==='run'){
   const sim=S.sim;
   for(let [k]of Object.entries(sim.crew)){const p=pt(...parse(k));ellipse(ctx,p.x,p.y+4,23,11,'#e3d4a34d','#fff2be',2);ctx.fillStyle='#fff0c1';ctx.font='bold 11px Arial';ctx.fillText('CREW',p.x-15,p.y+6)}
-  if(S.mode==='water')drawWaterBody(ctx,sim,t);
+  
   if(S.mode==='fire')for(const u of sim.units.filter(u=>u.idx>=0&&!u.finished)){let p=unitPosition(u,interp),off=(u.id%4-1.5)*8;flame(ctx,p.x+off,p.y-(winged(u.type)?12:0),9+Math.min(5,u.pressure*.8),u.type,t,u.id);ctx.font='bold 10px Arial';ctx.fillStyle='#fff0cb';ctx.fillText(String(u.pressure),p.x+off-2,p.y-20)}
   if(S.mode==='wind')drawGale(ctx,sim,t,interp)
  }
+ if(S.mode==='water'&&S.phase==='run'&&window.FloodArt){
+  for(const e of floodContacts){const age=clamp((tstamp-e.start)/1250,0,1),xy=pt(...parse(e.k));if(age<1){
+   if(e.type==='absorb'&&e.work==='ordinary'&&e.remaining===0)drawWork(ctx,xy,{type:'ordinary',level:1,charges:0},e.k);
+   if(e.type==='crew'){ctx.save();ctx.translate(xy.x,xy.y);ellipse(ctx,0,6,13,6,'#302f2f88');for(let i=0;i<2;i++){let x=-5+i*12;line(ctx,[[x,3],[x,-14]],'#ba7e39',6);ellipse(ctx,x,-18,5,4,'#f5ce7d','#4e503d');line(ctx,[[x,-9],[x+13,-6]],'#bda778',2)}ctx.restore()}
+   window.FloodArt.splash(ctx,xy,age,e.amount,S.motion,e.type==='impact');
+  }}floodContacts=floodContacts.filter(e=>tstamp-e.start<1250)}
  for(const p of flashParticles){const age=(tstamp-p.start)/800;if(age>1)continue;let xy=pt(...parse(p.k));ctx.save();ctx.globalAlpha=1-age;ellipse(ctx,xy.x,xy.y-4,8+age*33,5+age*13,null,p.type==='impact'?'#d89c75':'#f0e2ae',2.5);if(p.amount){ctx.font='bold 16px Arial';ctx.textAlign='center';ctx.fillStyle=p.type==='impact'?'#f4c0a0':'#f9e6a4';ctx.fillText((p.type==='growth'?'+':'−')+p.amount,xy.x,xy.y-25-age*18)}ctx.restore()}
  flashParticles=flashParticles.filter(p=>tstamp-p.start<850);
  if(S.motion){ctx.save();ctx.globalAlpha=.22;for(let i=0;i<34;i++){let xx=(rnd(i*47)*1100+(S.mode==='wind'?t*48:0))%1100-50,yy=(rnd(i*19)*CH+t*(S.mode==='water'?33:9))%CH;if(S.mode==='water')line(ctx,[[xx,yy],[xx-6,yy+18]],'#c8dedb',1);else if(S.mode==='fire')ellipse(ctx,xx,yy,1.2,2,'#e7c192');else line(ctx,[[xx,yy],[xx+14,yy-3]],'#dfd8e5',1)}ctx.restore()}
- frame=requestAnimationFrame(draw)
+ ctx.setTransform(1,0,0,1,0,0);frame=requestAnimationFrame(draw)
 }
 const icons={
 ordinary:'<svg viewBox="0 0 64 48"><path d="M4 35L44 17l16 9-40 18Z" fill="#b49e7e" stroke="#5b5447"/><path d="m20 44 40-18V12L20 30Z" fill="#8c7b61" stroke="#514c41"/><path d="m4 35 16 9V30L4 21Z" fill="#b49e7e" stroke="#514c41"/><path d="m25 28v14m8-18v14m8-18v14m8-18v14" stroke="#5c584a"/></svg>',
@@ -296,36 +300,58 @@ function flash(img,title,desc){if(!S.motion)return;$('flashImg').src=art(img);$(
 function toast(s){const el=$('toast');el.textContent=s;el.classList.add('visible');clearTimeout(S.toastTimer);S.toastTimer=setTimeout(()=>el.classList.remove('visible'),1800)}
 function log(s){$('log').textContent=s}
 function computeForecast(){S.forecast=simulate(S.mode,S.wave,S.health,S.defs);S.paths=pathsFor(S.mode,S.wave)}
+function suggestPlacement(){const type=S.tool,sp=spec(type,S.mode);if(S.phase!=='plan'||S.fund<sp.cost)return null;let chosen=null;
+ for(const k of S.paths){if(S.defs[k]||((type==='shelter')!==byTile.has(k)))continue;
+  let defs=clone(S.defs);defs[k]={type,level:1,charges:sp.charges};const f=simulate(S.mode,S.wave,S.health,defs);const saved=S.forecast.damage-f.damage,[x,y]=parse(k),interior=Math.min(x,W-1-x,y,H-1-y),score=saved*5+(S.forecast.growth-f.growth)*1.1+(f.absorbed-S.forecast.absorbed)*.1+interior*.0002;
+  if(!chosen||score>chosen.score+.00001)chosen={k,score,saved,damage:f.damage};
+ }return chosen}
+function upcomingWater(){const keys=new Set();if(!S.sim||S.phase!=='run')return keys;for(const u of S.sim.units){if(u.finished)continue;for(const p of u.route.slice(u.idx+1))keys.add(ck(...p))}return keys}
+function updateCoach(){
+ const plan=S.phase==='plan',run=S.phase==='run';S.recommend=plan?suggestPlacement():null;
+ document.body.classList.toggle('water-live',S.mode==='water'&&run);
+ $('firstAction').hidden=!plan;$('suggested').disabled=!S.recommend;$('quickFace').disabled=!plan;
+ const sp=spec(S.tool,S.mode),placed=Object.keys(S.defs).length>0;
+ $('quickFace').classList.toggle('waiting',!placed);$('quickFace').textContent='Face wave '+(S.wave+1)+' →';
+ $('suggested').textContent=S.recommend?'Build suggested · '+sp.cost:'No legal placement';
+ $('instructTitle').textContent=S.lastBuild||(!placed?'1. Stop the threat before it reaches town.':'Build another defence, or face the wave.');
+ $('instructText').textContent=S.recommend?(sp.name+' selected. Tap gold square or Build suggested'+(S.recommend.saved>0?' to prevent '+S.recommend.saved+' damage.':'.')):(placed?'No more selected defences can be built. Face the wave when ready.':'Choose a different defence, or face the wave.');
+ if(run){$('impactRibbon').hidden=S.mode!=='water';if(S.mode==='water'&&!S.impactMessage){$('impactTitle').textContent='The Deluge advances';$('impactNote').textContent='Follow the moving water. Tap Pump crew if you have credits.';$('impactValue').textContent='WAVE '+(S.wave+1)+'/5'}}
+ else {$('impactRibbon').hidden=true;focusHit=null;floodMetrics=null}
+ requestAnimationFrame(resizeBoard)
+}
+
 function renderTools(){const panel=$('tools');panel.innerHTML=['ordinary','special','shelter'].map(type=>{let sp=spec(type,S.mode);return '<button type="button" class="tool '+(S.tool===type?'active':'')+'" data-tool="'+type+'" aria-pressed="'+(S.tool===type)+'" '+(S.phase!=='plan'?'disabled':'')+'><span class="icon">'+toolIcon(type)+'</span><b>'+sp.name+'</b><small>'+sp.desc+' · 2 uses</small><span class="cost">'+sp.cost+'</span></button>'}).join('');
- panel.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;S.selected=null;updateUI()})
+ panel.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{S.tool=b.dataset.tool;S.selected=null;S.lastBuild=null;updateUI()})
 }
 function updateUI(){
  const cfg=configs[S.mode];if(S.phase==='plan')computeForecast();
  const forecast=S.phase==='plan'?S.forecast:S.sim;
  $('phaseLabel').textContent=(S.phase==='plan'?'WARNING':S.phase==='run'?'IMPACT':'FIELD REPORT')+' • WAVE '+(S.wave+1)+' / 5';
  $('bossName').textContent=cfg.name;$('fund').textContent=S.fund;$('integrity').textContent=total()+'/24';$('forecast').textContent=forecast?forecast.damage:'—';
- $('lossLabel').textContent=S.phase==='plan'?'LOSS FORECAST':'WAVE LOSS';
+ $('lossLabel').textContent=S.phase==='plan'?'EXPECTED DAMAGE':'WAVE DAMAGE';
  $('forecast').style.color=forecast?.damage?'var(--danger)':'var(--accentdark)';
  $('landmarks').innerHTML=landmarks.map(l=>{let h=S.health[l.id],p=S.phase==='plan'?forecast.hp[l.id]:h;return '<div class="marker '+(!h?'dead':'')+'" data-landmark="'+l.id+'"><b>'+l.label+'</b><div class="hp">'+Array.from({length:6},(_,i)=>'<i class="'+(i<p?'live':i<h?'risk':'')+'"></i>').join('')+'</div><small>'+h+'/6'+(p<h?' → '+p:'')+'</small></div>'}).join('');
  renderTools();const d=S.selected&&S.defs[S.selected];
  $('upgrade').disabled=S.phase!=='plan'||!d||d.level>=3||S.fund<2;$('remove').disabled=S.phase!=='plan'||!d;
- $('crew').disabled=S.phase!=='run'||S.crewUsed||S.fund<2;$('crew').textContent=S.crewUsed?'Crew deployed':cfg.crew+' · 2';$('crew').classList.toggle('selected',S.tool==='crew');
+ $('crew').disabled=S.phase!=='run'||S.ending||S.crewUsed||S.fund<2;$('crew').textContent=S.crewUsed?'Crew deployed':cfg.crew+' · 2';$('crew').classList.toggle('selected',S.tool==='crew');
  $('start').disabled=S.phase!=='plan';$('start').textContent=S.phase==='plan'?'Face wave '+(S.wave+1)+' →':S.phase==='run'?'Weathering…':'Campaign complete';
  $('skip').hidden=S.phase!=='run';$('skip').disabled=S.phase!=='run';
- $('toolHint').textContent=S.phase==='plan'?(d?spec(d.type,S.mode).name+' • L'+d.level+' • '+d.charges+' uses left':'Select a work, then tap a forecast square.'):S.phase==='run'?'Impact underway. A crew can intervene.':'Replay or choose another campaign.';
- $('fieldTag').textContent=S.phase==='plan'?'Select works, tap a forecast lane':S.phase==='run'?(S.tool==='crew'?'Tap a forecast lane for crew response':'Watch the town hold'):'The storm has passed';
+ $('toolHint').textContent=S.phase==='plan'?(d?spec(d.type,S.mode).name+' • L'+d.level+' • '+d.charges+' uses left':'Choose a defence, then tap a highlighted tile.'):S.phase==='run'?'Impact underway. A crew can intervene.':'Replay or choose another campaign.';
+ $('fieldTag').textContent=S.phase==='plan'?'Gold = suggested • coloured line = threat route':S.phase==='run'?(S.tool==='crew'?'Tap a future path for pump crew':'Watch your defences meet the threat'):'The storm has passed';
  $('forecastDetail').textContent=S.phase==='plan'?(forecast.damage===0?'No predicted damage this wave.':forecast.damage+' integrity at risk. '+(S.mode==='fire'?forecast.growth+' projected new sprites.':S.mode==='wind'?forecast.wakes+' predicted wake eddies.':'')):('Pressure absorbed: '+(forecast?.absorbed||0)+(S.mode==='fire'?' · sprites born: '+(forecast?.growth||0):S.mode==='wind'?' · wake eddies: '+(forecast?.wakes||0):''));
- $('crewHint').textContent=S.crewUsed?'Crew used this wave.':'One crew response per wave (2 works).';
+ $('crewHint').textContent=S.crewUsed?'Crew used this wave.':'One extra crew per wave (2 credits).';
+ updateCoach();
 }
-function reset(mode){clearTimeout(S.flashTimer);$('comicFlash').hidden=true;S.mode=mode;S.wave=0;S.fund=8;S.health=Object.fromEntries(landmarks.map(l=>[l.id,6]));S.defs={};S.phase='plan';S.tool='ordinary';S.selected=null;S.crewUsed=false;S.sim=null;S.history=[];S.paths=pathsFor(mode,0);flashParticles=[];const cfg=configs[mode];document.documentElement.style.setProperty('--accent',cfg.theme);document.documentElement.style.setProperty('--accentdark',cfg.dark);
+function reset(mode){clearTimeout(S.flashTimer);$('comicFlash').hidden=true;S.mode=mode;S.wave=0;S.fund=8;S.health=Object.fromEntries(landmarks.map(l=>[l.id,6]));S.defs={};S.phase='plan';S.tool='ordinary';S.selected=null;S.crewUsed=false;S.sim=null;S.history=[];S.ending=false;S.endAt=0;S.lastBuild=null;S.impactMessage=false;S.paths=pathsFor(mode,0);flashParticles=[];floodContacts=[];focusHit=null;const cfg=configs[mode];document.documentElement.style.setProperty('--accent',cfg.theme);document.documentElement.style.setProperty('--accentdark',cfg.dark);
  $('result').open&&$('result').close();document.querySelectorAll('.mode').forEach(b=>{b.classList.toggle('active',b.dataset.mode===mode);b.setAttribute('aria-pressed',b.dataset.mode===mode)});
  story(mode==='water'?'deluge-warning':mode==='wind'?'gale-warning':'ember-reveal',cfg.warning,cfg.desc,'THE WARNING');log('Five waves. Complete with three landmarks and at least 12 integrity.');rebuildCache();updateUI();
 }
 function selectCell(x,y){let k=ck(x,y);if(x<0||x>=W||y<0||y>=H)return;S.selected=k;cursor={x,y};
  if(S.phase==='run'){
   if(S.tool!=='crew'){toast('Select a crew response first.');return}
-  if(S.crewUsed||S.fund<2){toast('No crew response is available.');return}
+  if(S.ending||S.crewUsed||S.fund<2){toast('No crew response is available.');return}
   if(!S.paths.has(k)){toast('Choose a forecast lane or threatened landmark.');return}
+  if(S.mode==='water'&&!upcomingWater().has(k)){toast('The flood has already passed here. Choose a glowing future tile.');return}
   S.crewUsed=true;S.fund-=2;S.sim.crew[k]={type:'crew',level:1,charges:1};S.tool='ordinary';story(configs[S.mode].prefix+'-crew','The crew takes position.','A response will absorb up to five pressure when the threat reaches this square.','ON THE GROUND');flash(configs[S.mode].prefix+'-crew','Crew deployed','Response at '+(byTile.get(k)?.label||'forecast lane'));log('Crew waiting at '+(byTile.get(k)?.label||'the selected lane')+'.');updateUI();return
  }
  if(S.phase!=='plan')return;
@@ -335,18 +361,21 @@ function selectCell(x,y){let k=ck(x,y);if(x<0||x>=W||y<0||y>=H)return;S.selected
  if(S.tool==='shelter'&&!landmark){toast('Shelters belong on a landmark.');updateUI();return}
  if(S.tool!=='shelter'&&landmark){toast('Use a shelter on this landmark.');updateUI();return}
  const sp=spec(S.tool,S.mode);if(S.fund<sp.cost){toast('Not enough works credits.');updateUI();return}
- S.fund-=sp.cost;S.defs[k]={type:S.tool,level:1,charges:sp.charges};log(sp.name+' built. Forecast updated.');updateUI()
+ const before=S.forecast.damage;S.fund-=sp.cost;S.defs[k]={type:S.tool,level:1,charges:sp.charges};const after=simulate(S.mode,S.wave,S.health,S.defs).damage;S.lastBuild=sp.name+' built! Expected damage '+before+' → '+after+'.';log(sp.name+' absorbs '+sp.absorb+' pressure per use ('+sp.charges+' uses). Forecast: '+before+' → '+after+'.');updateUI()
 }
-function upgrade(){let d=S.selected&&S.defs[S.selected];if(S.phase!=='plan'||!d||S.fund<2||d.level>=3)return;S.fund-=2;d.level++;d.charges++;log(spec(d.type,S.mode).name+' upgraded: +1 pressure absorption and one use.');updateUI()}
-function recover(){let d=S.selected&&S.defs[S.selected];if(S.phase!=='plan'||!d)return;const sp=spec(d.type,S.mode),cost=sp.cost+2*(d.level-1),max=sp.charges+d.level-1,refund=Math.floor(cost*d.charges/max);S.fund+=refund;delete S.defs[S.selected];log('Works recovered: '+refund+' credits.');updateUI()}
-function begin(){if(S.phase!=='plan')return;S.phase='run';S.tool='ordinary';S.selected=null;S.crewUsed=false;S.sim=createSim(S.mode,S.wave,S.health,S.defs);S.defs=S.sim.defs;S.health=S.sim.hp;S.lastComic='';S.hasHold=false;S.hasGrowth=false;S.hasWake=false;S.seenTypes=new Set();let cfg=configs[S.mode];
+function upgrade(){let d=S.selected&&S.defs[S.selected];if(S.phase!=='plan'||!d||S.fund<2||d.level>=3)return;S.fund-=2;d.level++;d.charges++;S.lastBuild=spec(d.type,S.mode).name+' upgraded. More pressure absorbed.';log(spec(d.type,S.mode).name+' upgraded: +1 pressure absorption and one use.');updateUI()}
+function recover(){let d=S.selected&&S.defs[S.selected];if(S.phase!=='plan'||!d)return;const sp=spec(d.type,S.mode),cost=sp.cost+2*(d.level-1),max=sp.charges+d.level-1,refund=Math.floor(cost*d.charges/max);S.fund+=refund;delete S.defs[S.selected];S.lastBuild='Defence removed. '+refund+' credits returned.';log('Works recovered: '+refund+' credits.');updateUI()}
+function begin(){if(S.phase!=='plan')return;S.phase='run';S.tool='ordinary';S.selected=null;S.crewUsed=false;S.sim=createSim(S.mode,S.wave,S.health,S.defs);S.defs=S.sim.defs;S.health=S.sim.hp;S.lastComic='';S.hasHold=false;S.hasGrowth=false;S.hasWake=false;S.seenTypes=new Set();S.impactMessage=false;S.lastBuild=null;floodContacts=[];focusHit=null;let cfg=configs[S.mode];
  if(S.wave===4){story(cfg.prefix+'-reveal','The final front.','The largest encounter has arrived. Every working landmark matters.','FINAL WAVE');flash(cfg.prefix+'-reveal','The final front.','Wave 5 — all remaining works are in play.')}
  else if(S.mode==='fire'){const lead=cfg.w[S.wave][0].type,ty=types[lead];story(ty.art,ty.desc,'Forecast: '+(giant(lead)?'Giant variants withstand ordinary firebreaks.':winged(lead)?'Winged sprites evade part of ordinary break capacity.':'Fuel can produce additional real sprites.'),'THREAT SIGHTED');flash(ty.art,ty.desc,'Watch the fuel lanes')}
  else story(cfg.prefix+'-warning',cfg.name+' advances.',cfg.desc,'THE FRONT');
- lastStep=performance.now();animStart=lastStep;log('Wave '+(S.wave+1)+' has begun.');updateUI()
+ lastStep=performance.now();animStart=lastStep;log('Wave '+(S.wave+1)+' has begun.');updateUI();resizeBoard()
 }
 function dispatchEvent(e,fast){
- const cfg=configs[S.mode];if(S.motion&&!fast&&e.k)flashParticles.push({k:e.k,type:e.type,amount:e.amount,start:performance.now()});
+ const cfg=configs[S.mode];if(S.mode==='water'&&!fast&&e.k&&['absorb','crew','impact'].includes(e.type)){const now=performance.now(),name=e.type==='impact'?landmarks.find(l=>l.id===e.landmark)?.label:spec(e.work,S.mode).name;S.impactMessage=true;
+  $('impactTitle').textContent=e.type==='impact'?name+' hit':name+' holds';$('impactNote').textContent=e.type==='impact'?'Water reached this landmark.':'Water pressure absorbed at the highlighted location.';$('impactValue').textContent=e.type==='impact'?'−'+e.amount+' health':'−'+e.amount+' pressure';
+  if(S.motion){floodContacts.push({...e,start:now});if(!focusHit||now-focusHit.start>500)focusHit={k:e.k,start:now}}
+ }if(S.motion&&!fast&&e.k)flashParticles.push({k:e.k,type:e.type,amount:e.amount,start:performance.now()});
  if(e.type==='arrival'&&giant(e.unit)&&!S.seenTypes.has(e.unit)){S.seenTypes.add(e.unit);const ty=types[e.unit];story(ty.art,ty.desc+' arrives.','Larger sprites resist ordinary firebreaks. Cooling and a crew can reduce their pressure.','GIANT VARIANT');if(!fast)flash(ty.art,ty.desc,'A new giant variant enters the lane');}
  else if(e.type==='absorb'||e.type==='crew'){let sp=spec(e.work,S.mode);log(sp.name+' absorbed '+e.amount+' pressure'+(e.remaining===0?' • used up.':'.'));
   if(!S.hasHold&&e.amount>0){S.hasHold=true;story(cfg.prefix+'-holds',e.type==='crew'?'The response holds.':'The line holds.',sp.name+' absorbed '+e.amount+' pressure. This is a local success, not a guarantee for every landmark.','PROTECTIVE WORKS');if(!fast)flash(cfg.prefix+'-holds','The line holds','−'+e.amount+' pressure at the selected work')}
@@ -354,24 +383,24 @@ function dispatchEvent(e,fast){
  else if(e.type==='wake'){log('Gale wake eddy formed • '+e.amount+' pressure.');if(!S.hasWake){S.hasWake=true;story('gale-warning','The wake turns inland.','A separate small eddy follows the forecast branch while the main core continues its sweep.','WAKE ALERT')}}
  else if(e.type==='impact'){const l=landmarks.find(x=>x.id===e.landmark);log(e.amount?l.label+' lost '+e.amount+' integrity.':l.label+' held at impact.')}
 }
-function tick(fast=false){if(S.phase!=='run')return;const events=stepSim(S.sim);for(const e of events)dispatchEvent(e,fast);if(!fast)lastStep=performance.now();if(!S.sim.active){finish();return}if(!fast)updateUI()}
-function finish(){let sim=S.sim;S.history.push({wave:S.wave+1,damage:sim.damage,absorbed:sim.absorbed,growth:sim.growth,wakes:sim.wakes,integrity:total(),open:openCount()});S.defs=clone(sim.defs);S.health=clone(sim.hp);
+function tick(fast=false){if(S.phase!=='run')return;const events=stepSim(S.sim);for(const e of events)dispatchEvent(e,fast);if(!fast)lastStep=performance.now();if(!S.sim.active){if(S.mode==='water'&&!fast&&S.motion){S.ending=true;S.endAt=performance.now()+1000;updateUI();return}finish();return}if(!fast)updateUI()}
+function finish(){S.ending=false;S.endAt=0;let sim=S.sim;S.history.push({wave:S.wave+1,damage:sim.damage,absorbed:sim.absorbed,growth:sim.growth,wakes:sim.wakes,integrity:total(),open:openCount()});S.defs=clone(sim.defs);S.health=clone(sim.hp);
  if(S.wave>=4){S.phase='end';S.tool='ordinary';S.selected=null;const won=total()>=12&&openCount()>=3;
   story(configs[S.mode].prefix+'-crew',won?'Dawn over the town.':'The town needs rebuilding.',total()+'/24 integrity · '+openCount()+'/4 landmarks operating.','FIELD REPORT');log(won?'Campaign held.':'Campaign lost. Try different placements.');
   $('resultHeading').textContent=won?'The town held.':'Rebuild, then return.';$('resultBody').textContent=total()+'/24 integrity, '+openCount()+'/4 landmarks stayed open. '+(won?'You protected a functioning town through five waves.':'Three functioning landmarks and 12 integrity are required to hold.');$('resultMarks').innerHTML=S.history.map(h=>'Wave '+h.wave+': '+h.integrity+'/24 remaining • absorbed '+h.absorbed+' • loss '+h.damage).join('<br>');updateUI();$('result').showModal();return
  }
- const income=9+(openCount()===4?2:openCount()===3?1:0);S.fund+=income;S.wave++;S.phase='plan';S.tool='ordinary';S.selected=null;S.sim=null;S.crewUsed=false;flashParticles=[];story(configs[S.mode].prefix+'-crew','Rebuild before the next front.','Wave '+S.wave+' ended with '+total()+'/24 integrity. '+income+' new works credits are available. Surviving defences carry forward.','BETWEEN WAVES');log('Wave '+S.wave+' complete. '+income+' works added.');updateUI();
+ const income=9+(openCount()===4?2:openCount()===3?1:0);S.fund+=income;S.wave++;S.phase='plan';S.tool='ordinary';S.selected=null;S.sim=null;S.crewUsed=false;S.lastBuild=null;flashParticles=[];floodContacts=[];story(configs[S.mode].prefix+'-crew','Rebuild before the next front.','Wave '+S.wave+' ended with '+total()+'/24 integrity. '+income+' new works credits are available. Surviving defences carry forward.','BETWEEN WAVES');log('Wave '+S.wave+' complete. '+income+' works added.');updateUI();
 }
-function fromClient(cx,cy){const r=board.getBoundingClientRect(),x=(cx-r.left)*1000/r.width,y=(cy-r.top)*CH/r.height,A=(x-500)/XW+1,B=(y-centerY)/YH;const gx=Math.round((A+B)/2),gy=Math.round((B-A)/2);return gx>=0&&gx<W&&gy>=0&&gy<H?{x:gx,y:gy}:null}
+function fromClient(cx,cy){const r=board.getBoundingClientRect(),x=((cx-r.left)*1000/r.width-camera.x)/camera.zoom,y=((cy-r.top)*CH/r.height-camera.y)/camera.zoom,A=(x-500)/XW+1,B=(y-centerY)/YH;const gx=Math.round((A+B)/2),gy=Math.round((B-A)/2);return gx>=0&&gx<W&&gy>=0&&gy<H?{x:gx,y:gy}:null}
 board.addEventListener('pointermove',e=>{hover=fromClient(e.clientX,e.clientY);if(hover){const k=ck(hover.x,hover.y),l=byTile.get(k);$('cellInfo').textContent=l?l.label:fuel.has(k)&&S.mode==='fire'?'Fuel square':S.paths.has(k)?'Forecast lane':'Unthreatened tile'}});
 board.addEventListener('pointerleave',()=>hover=null);board.addEventListener('click',e=>{const p=fromClient(e.clientX,e.clientY);if(p)selectCell(p.x,p.y)});
 board.addEventListener('focus',()=>canvasFocus=true);board.addEventListener('blur',()=>canvasFocus=false);board.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter',' '].includes(e.key)){e.preventDefault();if(e.key==='ArrowUp')cursor.y=Math.max(0,cursor.y-1);if(e.key==='ArrowDown')cursor.y=Math.min(H-1,cursor.y+1);if(e.key==='ArrowLeft')cursor.x=Math.max(0,cursor.x-1);if(e.key==='ArrowRight')cursor.x=Math.min(W-1,cursor.x+1);if(e.key==='Enter'||e.key===' ')selectCell(cursor.x,cursor.y);$('cellInfo').textContent='Tile '+(cursor.x+1)+', '+(cursor.y+1)+' • '+(S.paths.has(ck(cursor.x,cursor.y))?'forecast':'clear')}});
-document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>reset(b.dataset.mode));$('upgrade').onclick=upgrade;$('remove').onclick=recover;$('crew').onclick=()=>{if(S.phase==='run'&&!S.crewUsed&&S.fund>=2){S.tool='crew';log('Choose a forecast lane or threatened landmark for crew response.');updateUI()}};$('start').onclick=begin;$('skip').onclick=()=>{let i=0;while(S.phase==='run'&&i++<50)tick(true)};$('replay').onclick=()=>reset(S.mode);$('next').onclick=()=>reset(S.mode==='water'?'fire':S.mode==='fire'?'wind':'water');$('guideBtn').onclick=()=>$('guide').showModal();$('guideClose').onclick=()=>$('guide').close();
+document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>reset(b.dataset.mode));$('upgrade').onclick=upgrade;$('remove').onclick=recover;$('crew').onclick=()=>{if(S.phase==='run'&&!S.ending&&!S.crewUsed&&S.fund>=2){S.tool='crew';log(S.mode==='water'?'Tap a glowing future tile. The crew absorbs five pressure there.':'Choose a forecast lane or threatened landmark for crew response.');updateUI()}};$('start').onclick=begin;$('quickFace').onclick=begin;$('suggested').onclick=()=>{if(S.recommend){const [x,y]=parse(S.recommend.k);selectCell(x,y)}};$('skip').onclick=()=>{let i=0;while(S.phase==='run'&&i++<50)tick(true)};$('replay').onclick=()=>reset(S.mode);$('next').onclick=()=>reset(S.mode==='water'?'fire':S.mode==='fire'?'wind':'water');$('guideBtn').onclick=()=>$('guide').showModal();$('guideClose').onclick=()=>$('guide').close();
 function applyMotion(){document.body.classList.toggle('reduced',!S.motion);$('motion').textContent='Motion: '+(S.motion?'on':'reduced');$('motion').setAttribute('aria-pressed',String(!S.motion));if(!S.motion)$('comicFlash').hidden=true}
 $('motion').onclick=()=>{S.motion=!S.motion;applyMotion()};
 window.addEventListener('resize',resizeBoard);new ResizeObserver(resizeBoard).observe(board);
-setInterval(()=>{if(S.phase==='run'&&performance.now()-lastStep>640)tick()},80);
+setInterval(()=>{if(S.phase==='run'){if(S.ending){if(performance.now()>S.endAt)finish()}else if(performance.now()-lastStep>(S.mode==='water'?900:640))tick()}},80);
 reset('water');resizeBoard();applyMotion();frame=requestAnimationFrame(draw);
 // Transparent, read-only diagnostics are useful for reproducible browser QA; no mutation or shortcut controls.
-window.afterTheStorm=Object.freeze({snapshot:()=>clone({mode:S.mode,wave:S.wave+1,phase:S.phase,fund:S.fund,health:S.health,defs:S.defs,forecast:S.forecast?{damage:S.forecast.damage,hp:S.forecast.hp,growth:S.forecast.growth,wakes:S.forecast.wakes,absorbed:S.forecast.absorbed}:null,history:S.history,crewUsed:S.crewUsed,sim:S.sim?{tick:S.sim.tick,active:S.sim.active,units:S.sim.units.map(u=>({type:u.type,idx:u.idx,pressure:u.pressure,finished:u.finished})),growth:S.sim.growth,wakes:S.sim.wakes,damage:S.sim.damage}:null,paths:[...S.paths],selected:S.selected,tool:S.tool}),tilePoint:(x,y)=>{const r=board.getBoundingClientRect(),p=pt(x,y);return {x:r.left+p.x*r.width/1000,y:r.top+p.y*r.height/CH}}});
+window.afterTheStorm=Object.freeze({snapshot:()=>clone({mode:S.mode,wave:S.wave+1,phase:S.phase,fund:S.fund,health:S.health,defs:S.defs,forecast:S.forecast?{damage:S.forecast.damage,hp:S.forecast.hp,growth:S.forecast.growth,wakes:S.forecast.wakes,absorbed:S.forecast.absorbed}:null,history:S.history,crewUsed:S.crewUsed,sim:S.sim?{tick:S.sim.tick,active:S.sim.active,units:S.sim.units.map(u=>({type:u.type,idx:u.idx,pressure:u.pressure,finished:u.finished})),growth:S.sim.growth,wakes:S.sim.wakes,damage:S.sim.damage}:null,paths:[...S.paths],selected:S.selected,tool:S.tool,recommended:S.recommend,visualFlood:floodMetrics,upcoming:S.mode==='water'?[...upcomingWater()]:[],ending:!!S.ending}),tilePoint:(x,y)=>{const r=board.getBoundingClientRect(),p=pt(x,y);return {x:r.left+(p.x*camera.zoom+camera.x)*r.width/1000,y:r.top+(p.y*camera.zoom+camera.y)*r.height/CH}}});
 })();

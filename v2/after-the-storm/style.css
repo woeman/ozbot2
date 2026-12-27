@@ -80,3 +80,5 @@ body.world-ready .impactRibbon{top:135px;right:7px;left:7px;width:auto;max-width
 @media(max-width:500px){body.world-ready .mast{top:7px;left:7px;right:7px;height:28px;align-items:center}body.world-ready .bossNav{top:41px;width:calc(100vw - 14px);left:50%;transform:translateX(-50%)}body.world-ready .stageTop{top:81px}body.world-ready .firstAction{bottom:151px}body.world-ready .controls{width:auto;left:7px;right:7px;bottom:7px}body.world-ready .controls .actions .primary{min-width:0}body.world-ready #toast{bottom:238px}}
 
 @media(max-width:500px){body.world-ready .firstAction{bottom:178px;padding:6px 8px}body.world-ready .firstButtons{display:block}body.world-ready .firstButtons .suggested{width:100%;min-height:30px}body.world-ready .firstButtons .quickFace{display:none}body.world-ready #toast{bottom:270px}}
+
+.camera-hint{display:none}body.world-ready .camera-hint{display:inline-block;align-self:center;color:#f7f2e5;font:10px system-ui,sans-serif;text-shadow:0 1px 3px #17261b;margin-right:4px;white-space:nowrap}@media(max-width:1100px){body.world-ready .camera-hint{display:none}}

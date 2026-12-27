@@ -68,3 +68,16 @@ dialog{pointer-events:auto!important}
 .synergyCue{position:fixed;top:calc(var(--topHUD) + 52px);left:50%;transform:translateX(-50%);max-width:min(540px,87vw);padding:5px 10px;background:#182e20f0;border:1px solid #d4bd7f;color:#eddfb5;font:12px Georgia,serif;z-index:14;pointer-events:none;text-align:center}.synergyCue[hidden]{display:none}.synergyResult{color:#edcf8e}#synergyResult{color:#ddc68d;font-size:11px;line-height:1.2}.championCard{pointer-events:none;overflow:visible}.championCard .statsTraits span{max-width:100%}@media(max-width:520px){.synergyCue{top:186px;font-size:10px;max-width:93vw}.championCard{max-height:none;max-width:92vw}}
 /* Selection is a translucent frame; do not let the generic opaque button hover fill hide a live 3D wrestler. */
 .actorHit:hover:not(:disabled),.actorHit.selected:hover:not(:disabled),.actorHit.selected,.actorHit:focus-visible{background:#d5e5b51a;border-color:#c5dfb2;box-shadow:0 0 8px #e5e5ad66}.actorHit.enemy:hover:not(:disabled),.actorHit.enemy:focus-visible{background:#fbd8961c;border-color:#e9c58a}
+
+/* Crown & Ink: understated brass geometry and cinematic contrast, still floating over the living chamber. */
+.arena #ring3d{filter:saturate(.90) contrast(1.11) sepia(.025)}
+.arena::after{opacity:.58;background:radial-gradient(ellipse at 51% 49%,transparent 47%,#07100d65 78%,#060d0bc9 100%),repeating-linear-gradient(118deg,transparent 0px,transparent 8px,#1a211909 9px,#1a211904 10px)}
+.score{background:linear-gradient(90deg,#24472fe8,#14271de7 43%,#27221ce7 57%,#633c2fdc);border:1px solid #b49a62b3;border-top:2px solid #e2c7889c;box-shadow:0 3px 20px #0009,inset 0 0 0 1px #332d1b80}
+.mast h1{letter-spacing:.055em;text-shadow:0 2px 7px #000,0 0 19px #d4ab5b36;color:#fae9c3}
+.synergyPanel header button{border-left:3px solid #bfa46a;background:linear-gradient(90deg,#213b2bea,#102218f0)}
+.synergyChip{border-color:#987e49a2;background:linear-gradient(90deg,#233229df,#102219d4)}
+.synergyChip.active{background:linear-gradient(90deg,#3b6241f2,#223e2cf0);border-color:#c5ac72b0}
+.offer{border:1px solid #ba9a5d;background:linear-gradient(155deg,#263c29ef,#101e18ef);box-shadow:inset 0 0 0 1px #3e5037,0 4px 11px #0009}
+.offer .name{color:#fff0c8;text-shadow:0 1px 2px #16180c}.offer .rtraits{color:#c6d0b5}.bench-header{background:#102419dc;border-top:1px solid #a98d578c}
+.actionrow #start,.actionrow #next{border:1px solid #dfc080;box-shadow:0 4px 18px #0008,inset 0 0 0 1px #756932;background:linear-gradient(#53794e,#22432c)}
+.championCard{background:linear-gradient(145deg,#163d2deb,#101b16f4);border:1px solid #bd9d60;box-shadow:0 6px 24px #000d,inset 0 0 0 1px #49513a}

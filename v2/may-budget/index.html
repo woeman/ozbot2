@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#303c32">
+<title>May Budget · The Treasury Duel — OzBot2</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="scenery" aria-hidden="true"></div>
+<div class="paper" aria-hidden="true"></div>
+<div id="app">
+<header class="masthead">
+ <a class="home" href="../../index.html" aria-label="Return to OzBot2 arcade">‹ <span>OzBot2</span></a>
+ <div class="title"><span>THE ILLUSTRATED COMMONWEALTH</span><h1>May Budget</h1><small>THE TREASURY DUEL · V2</small></div>
+ <div class="head-actions"><button id="help" class="ghost-button" aria-label="How to play">?</button><button id="restart" class="ghost-button" aria-label="Restart duel">↻</button></div>
+</header>
+<main class="game">
+<section class="ledger" aria-label="Annual fiscal ledger">
+ <div class="round-mark"><span>Round</span><strong id="round">1 <i>/ 6</i></strong></div>
+ <div class="number"><span>Annual revenue</span><strong id="revenue">A$650b</strong></div>
+ <div class="number"><span>Annual spending</span><strong id="spending">A$660b</strong></div>
+ <div class="number"><span id="balance-label">Deficit</span><strong id="balance">A$10b</strong></div>
+ <div class="number"><span>Borrowing room</span><strong id="room">A$20b</strong></div>
+ <div class="number hero-votes"><span>Projected seats</span><strong id="votes">54/76</strong></div>
+ <button class="ledger-button" id="draft"><span>Budget papers</span><b id="draft-count">0 / 4</b></button>
+</section>
+<section class="arena" aria-label="Treasury debate">
+ <div class="faction-row opposing">
+  <button id="enemyLeader" class="leader enemy-leader" aria-label="Opposition leader">
+   <div class="leader-crest">♜</div><div class="leader-copy"><b>Kerr</b><small>OPPOSITION</small><span class="hp-track"><i id="enemyHpBar"></i></span></div><div class="resolve" id="enemyHP">30</div>
+  </button>
+  <div class="row-label"><span>CHALLENGES</span><small>Counter arguments</small></div>
+  <div class="board-row" id="opponents" aria-label="Opposition challenges"></div>
+ </div>
+ <div class="clash-divider">
+  <span class="motif">❦</span>
+  <div id="centerMessage" aria-live="polite">Table a policy to begin the debate.</div>
+  <span class="motif">❦</span>
+ </div>
+ <div class="faction-row governing">
+  <div class="leader player-leader"><div class="leader-crest">✦</div><div class="leader-copy"><b>Darcy</b><small>GOVERNMENT</small><span class="hp-track"><i id="playerHpBar"></i></span></div><div class="resolve" id="playerHP">30</div></div>
+  <div class="row-label"><span>POLICIES</span><small>Click a ready card</small></div>
+  <div class="board-row" id="policies" aria-label="Government policies"></div>
+ </div>
+</section>
+<div class="ribbon-bar"><span id="combo" class="combo">COMBOS · Rail + skills · Care network</span><button id="openLog" class="log-button">Debate notes ▾</button><span id="crisis" hidden>✦ QUEENSLAND DROUGHT</span></div>
+<section class="hand-panel" aria-label="Policy hand">
+ <div class="hand-heading"><div class="hand-title"><small>YOUR HAND</small><strong id="handCount">5 cards</strong></div><div class="influence"><span>INFLUENCE</span><div id="influencePips" class="pips"></div><b id="influenceText">2/2</b></div><span id="deckCount" class="deck-count">Draw pile 10</span><button class="end-turn" id="endTurn">END TURN <span>›</span></button></div>
+ <div class="hand" id="hand" aria-label="Playable cards"></div>
+</section>
+<footer><span>Persuasion / Resolve are game stats. The A$ ledger is separate and illustrative.</span><button id="cancel" hidden>Cancel target</button><span id="status" role="status">Choose a card that costs 2 Influence or less.</span></footer>
+</main>
+</div>
+<div id="modal" class="modal" hidden>
+ <div class="scrim" data-close></div>
+ <section class="dialog" role="dialog" aria-modal="true" aria-label="Treasury notes" tabindex="-1">
+  <button class="close" data-close aria-label="Close">×</button>
+  <div id="modalBody"></div>
+ </section>
+</div>
+<noscript>Enable JavaScript to play the Treasury Duel.</noscript>
+<script src="fiscal.js"></script><script src="duel.js"></script><script src="ui.js"></script>
+</body>
+</html>
